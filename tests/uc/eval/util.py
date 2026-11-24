@@ -34,6 +34,7 @@ class UCStep(Callback):
         root = Path(output_root) if output_root is not None else Path(__file__).parents[1] / "eval_out"
         timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
         self.output_dir = root / experiment / timestamp
+        self.experiment_title = experiment.replace("_", " ").title()
         self.target = target
         self.losses: list[float] = []
         self.losses_cont: list[float] = []
@@ -113,7 +114,7 @@ class UCStep(Callback):
         for name, values in self.extra.items():
             if len(values) == len(steps):
                 axis.plot(steps, values, label=name, linestyle="--")
-        axis.set(xlabel="step", ylabel="value", title="Purple cuboid optimization")
+        axis.set(xlabel="step", ylabel="value", title=f"{self.experiment_title} optimization")
         axis.grid(True, alpha=0.25)
         axis.legend()
         figure.tight_layout()
