@@ -12,12 +12,12 @@ import torch
 
 from d4d import ExtraMetrics, Grammar, ListCollection, ListSpec, StepContext
 
-from .uc_differentiable_rendering import (
+from .rendering.uc_differentiable_rendering import (
     render_cubset_differentiable_grayscale_image,
     render_cubset_differentiable_rgb_image,
 )
+from .rendering.uc_rendering import render_cubset_grayscale_image, render_cubset_rgb_image
 from .uc_object import CubSet
-from .uc_rendering import render_cubset_grayscale_image, render_cubset_rgb_image
 from .uc_rewrite import AddCub, AddHoleXY, AddHoleXZ, AddHoleYZ, Merge, RemoveRect, Rewrite, SplitX, SplitY, SplitZ
 
 
@@ -50,7 +50,6 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
         camera_poses: Sequence[Any] | None = None,
         render_rgb: Callable[[CubSet, Any], torch.Tensor] | None = None,
         render_grayscale: Callable[[CubSet, Any], torch.Tensor] | None = None,
-        blur_radius: float = 1e-2,
     ) -> None:
         """Store image targets and optional renderers for the non-differentiable loss."""
         self.rgb_images: tuple[torch.Tensor, ...]
@@ -84,9 +83,6 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
             self.camera_poses = tuple(camera_poses)
         self.render_rgb = render_rgb
         self.render_grayscale = render_grayscale
-        if blur_radius < 0:
-            raise ValueError("blur_radius must be non-negative")
-        self.blur_radius = blur_radius
 
     @staticmethod
     def _rgb_resolution(image: torch.Tensor) -> tuple[int, int]:
@@ -114,6 +110,7 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
             params=torch.tensor(
                 [[0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5]],
                 dtype=torch.float32,
+                device="cuda" if torch.cuda.is_available() else "cpu",
             ),
         )
 
@@ -408,7 +405,6 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
                 for target, camera_pose in zip(self.rgb_images, self.camera_poses):
                     prediction = render_cubset_differentiable_rgb_image(
                         obj, camera_pose, self._rgb_resolution(target),
-                        blur_radius=self.blur_radius,
                     )
                     prediction = self._rgb_tensor(prediction, reference)
                     expected = self._rgb_tensor(target, reference)
@@ -420,7 +416,6 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
                 for target, camera_pose in zip(self.grayscale_images, self.camera_poses):
                     prediction = render_cubset_differentiable_grayscale_image(
                         obj, camera_pose, self._grayscale_resolution(target),
-                        blur_radius=self.blur_radius,
                     )
                     prediction = self._grayscale_tensor(prediction, reference)
                     expected = self._grayscale_tensor(target, reference)

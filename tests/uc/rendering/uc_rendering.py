@@ -1,7 +1,7 @@
 """Matplotlib rendering for union-cuboid objects.
 
 The view uses Matplotlib's ``vertical_axis="y"`` so its elevation and azimuth
-match PyTorch3D's Y-up camera convention.
+match the UC camera's Y-up convention.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from .uc_object import CubSet, denormalize_cuboid_params
+from ..uc_object import CubSet, denormalize_cuboid_params
 
 DEFAULT_IMAGE_BOUNDS = (-1.5, 1.5, -0.75, 3.25, -1.5, 1.5)
 MATPLOTLIB_VERTICAL_AXIS = "y"
@@ -20,6 +20,9 @@ MATPLOTLIB_VERTICAL_AXIS = "y"
 
 def _figure_rgb(figure: Any) -> torch.Tensor:
     """Read a rendered Matplotlib figure as an ``(H, W, 3)`` float tensor."""
+    width, height = figure.get_size_inches()
+    side = min(width, height)
+    figure.set_size_inches(side, side, forward=True)
     figure.canvas.draw()
     rgba = np.asarray(figure.canvas.buffer_rgba())[..., :3].copy()
     return torch.from_numpy(rgba).float() / 255.0
@@ -76,7 +79,7 @@ def render_cubset(
     if ax is None:
         _, ax = plt.subplots(subplot_kw={"projection": "3d"})
     if elev is not None or azim is not None:
-        # PyTorch3D uses +Y as up and the same spherical-angle convention.
+        # Use the same Y-up spherical-angle convention as the differentiable renderer.
         ax.view_init(elev=elev, azim=azim, vertical_axis=MATPLOTLIB_VERTICAL_AXIS)
 
     all_vertices: list[np.ndarray] = []
@@ -115,7 +118,13 @@ def render_cubset(
         ax.set_xlim(bounds[0], bounds[1])
         ax.set_ylim(bounds[2], bounds[3])
         ax.set_zlim(bounds[4], bounds[5])
-        ax.set_box_aspect((1, 1, 1))
+        ax.set_box_aspect(
+            (
+                abs(bounds[1] - bounds[0]),
+                abs(bounds[3] - bounds[2]),
+                abs(bounds[5] - bounds[4]),
+            )
+        )
     elif all_vertices:
         vertex_bounds = np.concatenate(all_vertices)
         minimum = vertex_bounds.min(axis=0)
@@ -196,7 +205,13 @@ def render_cubset_bw(
         ax.set_xlim(bounds[0], bounds[1])
         ax.set_ylim(bounds[2], bounds[3])
         ax.set_zlim(bounds[4], bounds[5])
-        ax.set_box_aspect((1, 1, 1))
+        ax.set_box_aspect(
+            (
+                abs(bounds[1] - bounds[0]),
+                abs(bounds[3] - bounds[2]),
+                abs(bounds[5] - bounds[4]),
+            )
+        )
     elif all_vertices:
         vertex_bounds = np.concatenate(all_vertices)
         minimum = vertex_bounds.min(axis=0)

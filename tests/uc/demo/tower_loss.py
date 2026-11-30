@@ -16,10 +16,12 @@ from d4d import StepContext
 from .. import (
     CubGrammar,
     CubSet,
-    render_cubset_differentiable_grayscale_image,
-    render_cubset_differentiable_rgb_image,
     render_cubset_grayscale_image,
     render_cubset_rgb_image,
+)
+from ..rendering.uc_differentiable_rendering import (
+    render_cubset_differentiable_grayscale_image,
+    render_cubset_differentiable_rgb_image,
 )
 
 
@@ -28,7 +30,10 @@ def tower(colors: list[tuple[float, float, float]]) -> CubSet:
     rows: list[list[float]] = []
     for height, color in enumerate(colors):
         rows.append([0.0, height * 0.525, 0.0, 0.25, 0.25, 0.25, 0.0, 0.0, 0.0, *color])
-    return CubSet("A" * len(rows), torch.tensor(rows, dtype=torch.float32))
+    return CubSet(
+        "A" * len(rows),
+        torch.tensor(rows, dtype=torch.float32, device="cuda" if torch.cuda.is_available() else "cpu"),
+    )
 
 
 def main() -> None:
@@ -63,11 +68,15 @@ def main() -> None:
             rgb_image = render_cubset_rgb_image(sample)
             grayscale_image = render_cubset_grayscale_image(sample)
         else:
-            rgb_image = render_cubset_differentiable_rgb_image(sample)
-            grayscale_image = render_cubset_differentiable_grayscale_image(sample)
-        axes[0, index].imshow(rgb_image)
+            rgb_image = render_cubset_differentiable_rgb_image(
+                sample, image_size=rgb_target.shape[:2]
+            )
+            grayscale_image = render_cubset_differentiable_grayscale_image(
+                sample, image_size=grayscale_target.shape[:2]
+            )
+        axes[0, index].imshow(rgb_image.detach().cpu())
         axes[0, index].set_title(name)
-        axes[1, index].imshow(grayscale_image, cmap="gray", vmin=0, vmax=1)
+        axes[1, index].imshow(grayscale_image.detach().cpu(), cmap="gray", vmin=0, vmax=1)
         axes[1, index].set_xlabel(
             f"Loss: {losses[index].item():.4f}\n"
             f"MSE: {metrics['loss_mse'][index]:.4f} | BCE: {metrics['loss_bce'][index]:.4f}\n"

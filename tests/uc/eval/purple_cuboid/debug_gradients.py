@@ -1,12 +1,11 @@
-"""Measure purple-cuboid gradients for several differentiable rasterizer settings.
+"""Measure purple-cuboid gradients while optimizing with nvdiffrast.
 
 Run from the d4d repository, for example:
 
 ``uv run python -m tests.uc.eval.purple_cuboid.debug_gradients --steps 100``
 
-The script writes one PNG per measured quantity. Each PNG contains heatmaps for
-all normalized parameters, using one shared color scale for direct comparison.
-The x-axis is the optimization step and the y-axis is the blur radius.
+The script writes one PNG per measured quantity, with one parameter trace per
+subplot.
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ PARAMETER_NAMES = (
     "x", "y", "z", "half_x", "half_y", "half_z",
     "rotation_x", "rotation_y", "rotation_z", "red", "green", "blue",
 )
-DEFAULT_BLUR_RADII = (1e-4, 1e-3, 1e-2, 5e-2)
 DEFAULT_OUTPUT_DIR = (
     Path(__file__).resolve().parents[2] / "eval_out" / "purple_cuboid_gradients"
 )
@@ -39,64 +37,52 @@ class DebugPurpleCuboidGrammar(CubGrammar):
         return []
 
 
-def parse_blur_radii(value: str) -> tuple[float, ...]:
-    radii = tuple(float(item) for item in value.split(",") if item.strip())
-    if not radii or any(radius < 0 for radius in radii):
-        raise argparse.ArgumentTypeError("blur radii must be a non-empty list of non-negative numbers")
-    return radii
-
-
 def measure(
     *,
     target,
-    blur_radii: tuple[float, ...],
     steps: int,
     lr: float,
     optimizer_name: str,
 ) -> dict[str, np.ndarray]:
-    values = np.zeros((4, len(blur_radii), steps + 1, 12), dtype=np.float64)
+    values = np.zeros((4, steps + 1, len(PARAMETER_NAMES)), dtype=np.float64)
     values[3].fill(np.nan)
 
-    total_iterations = len(blur_radii) * (steps + 1)
     with tqdm(
-        total=total_iterations,
+        total=steps + 1,
         desc="Measuring gradients",
         unit="step",
     ) as progress:
-        for blur_index, blur_radius in enumerate(blur_radii):
-            grammar = DebugPurpleCuboidGrammar(
-                rgb_images=target.rgb_images,
-                grayscale_images=target.grayscale_images,
-                camera_poses=target.camera_poses,
-                blur_radius=blur_radius,
-            )
-            batch = grammar.collate([grammar.initial()]).requires_grad_()
-            parameters = batch.parameters()[0]
-            optimizer_class = {"Adam": torch.optim.Adam, "SGD": torch.optim.SGD}[optimizer_name]
-            optimizer = optimizer_class(batch.parameters(), lr=lr)
+        grammar = DebugPurpleCuboidGrammar(
+            rgb_images=target.rgb_images,
+            grayscale_images=target.grayscale_images,
+            camera_poses=target.camera_poses,
+        )
+        batch = grammar.collate([grammar.initial()]).requires_grad_()
+        parameters = batch.parameters()[0]
+        optimizer_class = {"Adam": torch.optim.Adam, "SGD": torch.optim.SGD}[optimizer_name]
+        optimizer = optimizer_class(batch.parameters(), lr=lr)
 
-            for step in range(steps + 1):
-                optimizer.zero_grad()
-                mse, bce = grammar.loss_differentiable_components(batch)
-                mse_grad = torch.autograd.grad(mse.sum(), parameters, retain_graph=True)[0]
-                bce_grad = torch.autograd.grad(bce.sum(), parameters, retain_graph=True)[0]
-                total = mse + bce
-                total_grad = torch.autograd.grad(total.sum(), parameters, retain_graph=True)[0]
+        for step in range(steps + 1):
+            optimizer.zero_grad()
+            mse, bce = grammar.loss_differentiable_components(batch)
+            mse_grad = torch.autograd.grad(mse.sum(), parameters, retain_graph=True)[0]
+            bce_grad = torch.autograd.grad(bce.sum(), parameters, retain_graph=True)[0]
+            total = mse + bce
+            total_grad = torch.autograd.grad(total.sum(), parameters, retain_graph=True)[0]
 
-                values[0, blur_index, step] = mse_grad.detach().cpu().numpy().reshape(-1)
-                values[1, blur_index, step] = bce_grad.detach().cpu().numpy().reshape(-1)
-                values[2, blur_index, step] = total_grad.detach().cpu().numpy().reshape(-1)
+            values[0, step] = mse_grad.detach().cpu().numpy().reshape(-1)
+            values[1, step] = bce_grad.detach().cpu().numpy().reshape(-1)
+            values[2, step] = total_grad.detach().cpu().numpy().reshape(-1)
 
-                if step < steps:
-                    before = parameters.detach().clone()
-                    total.sum().backward()
-                    optimizer.step()
-                    values[3, blur_index, step] = (
-                        parameters.detach() - before
-                    ).cpu().numpy().reshape(-1)
+            if step < steps:
+                before = parameters.detach().clone()
+                total.sum().backward()
+                optimizer.step()
+                values[3, step] = (
+                    parameters.detach() - before
+                ).cpu().numpy().reshape(-1)
 
-                progress.update(1)
-                progress.set_postfix(blur=f"{blur_radius:g}", refresh=False)
+            progress.update(1)
 
     return {
         "mse_gradient": values[0],
@@ -108,7 +94,6 @@ def measure(
 
 def save_plots(
     measurements: dict[str, np.ndarray],
-    blur_radii: tuple[float, ...],
     output_dir: Path,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -122,29 +107,13 @@ def save_plots(
     for key, label in labels.items():
         data = measurements[key]
         figure, axes = plt.subplots(3, 4, figsize=(16, 11), constrained_layout=True)
-        for parameter_index, (axis, parameter_name) in enumerate(
-            zip(axes.flat, PARAMETER_NAMES)
-        ):
-            parameter_data = data[:, :, parameter_index]
-            finite = np.abs(parameter_data[np.isfinite(parameter_data)])
-            scale = max(float(np.max(finite)) if finite.size else 0.0, 1e-12)
-            image = axis.imshow(
-                parameter_data,
-                aspect="auto",
-                origin="upper",
-                cmap="coolwarm",
-                vmin=-scale,
-                vmax=scale,
-                interpolation="nearest",
-            )
+        for parameter_index, (axis, parameter_name) in enumerate(zip(axes.flat, PARAMETER_NAMES)):
+            axis.plot(data[:, parameter_index])
             axis.set_title(parameter_name)
             axis.set_xlabel("optimization step")
-            axis.set_ylabel("blur radius")
-            axis.set_yticks(range(len(blur_radii)))
-            axis.set_yticklabels([f"{radius:g}" for radius in blur_radii])
-            figure.colorbar(image, ax=axis, label="value", fraction=0.046, pad=0.04)
+            axis.set_ylabel("value")
 
-        figure.suptitle(f"Purple cuboid: {label} (individual color scales)")
+        figure.suptitle(f"Purple cuboid: {label}")
         figure.savefig(output_dir / f"{key}.png", dpi=160)
         plt.close(figure)
 
@@ -154,7 +123,6 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--lr", type=float, default=0.01)
     parser.add_argument("--optimizer", choices=("Adam", "SGD"), default="Adam")
-    parser.add_argument("--blur-radii", type=parse_blur_radii, default=DEFAULT_BLUR_RADII)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     args = parser.parse_args()
     if args.steps < 1:
@@ -164,12 +132,11 @@ def main() -> None:
     target = make_target()
     measurements = measure(
         target=target,
-        blur_radii=args.blur_radii,
         steps=args.steps,
         lr=args.lr,
         optimizer_name=args.optimizer,
     )
-    save_plots(measurements, args.blur_radii, output_dir)
+    save_plots(measurements, output_dir)
     print(f"Saved {len(measurements)} diagnostic grids to {output_dir}")
 
 

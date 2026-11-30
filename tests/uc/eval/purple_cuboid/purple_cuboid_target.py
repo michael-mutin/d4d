@@ -6,7 +6,11 @@ from dataclasses import dataclass
 
 import torch
 
-from ... import CubSet, render_cubset_differentiable_grayscale_image, render_cubset_differentiable_rgb_image
+from ... import CubSet
+from ...rendering.uc_differentiable_rendering import (
+    render_cubset_differentiable_grayscale_image,
+    render_cubset_differentiable_rgb_image,
+)
 
 IMAGE_SIZE = 64
 CAMERA_POSES: tuple[tuple[float, float], ...] = (
@@ -49,18 +53,19 @@ def purple_cuboid() -> CubSet:
 
 def make_target(image_size: int = IMAGE_SIZE) -> PurpleCuboidTarget:
     """Render eight RGB and grayscale target images from spherical camera poses."""
+    if not torch.cuda.is_available():
+        raise RuntimeError("Purple Cuboid rendering requires a CUDA device for nvdiffrast.")
     cuboid = purple_cuboid()
+    cuboid = CubSet(cuboid.program, cuboid.params.to(device="cuda"))
     with torch.no_grad():
         rgb_images = tuple(
-            render_cubset_differentiable_rgb_image(
-                cuboid, pose, image_size, blur_radius=1e-4
-            )
+            render_cubset_differentiable_rgb_image(cuboid, pose, image_size)
             for pose in CAMERA_POSES
         )
         grayscale_images = tuple(
             (
                 render_cubset_differentiable_grayscale_image(
-                    cuboid, pose, image_size, blur_radius=1e-4
+                    cuboid, pose, image_size
                 )
                 > 0.5
             ).to(torch.float32)

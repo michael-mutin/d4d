@@ -28,14 +28,12 @@ then free, and descent does the rest.
 ## Install
 
 ```bash
-pip install d4d
+uv sync --extra nvdiffrast
 ```
 
-```bash
-uv add d4d
-```
-
-Requires Python 3.11+.
+Requires Python 3.11+, an NVIDIA GPU and driver, and the CUDA 13.x toolkit
+with `nvcc` on `PATH`. The `nvdiffrast` extra installs CUDA-enabled PyTorch
+and builds nvdiffrast against it.
 
 ## Quickstart: a grammar over strings
 
@@ -210,7 +208,7 @@ For where `optimize` calls each grammar hook and callback, see
 ## Development
 
 ```bash
-uv sync --extra dev                               # pytest, pyright, ruff
+uv sync --extra dev --extra nvdiffrast            # pytest, pyright, ruff, CUDA nvdiffrast
 uv run pytest
 uv run ruff check src/d4d tests
 uv run pyright --pythonpath .venv/bin/python src/d4d

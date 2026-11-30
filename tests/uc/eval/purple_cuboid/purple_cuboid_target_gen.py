@@ -15,8 +15,8 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     target = make_target()
     for index, (rgb, grayscale) in enumerate(zip(target.rgb_images, target.grayscale_images)):
-        iio.imwrite(output_dir / f"view{index:02d}_rgb.png", _uint8(rgb.numpy()))
-        iio.imwrite(output_dir / f"view{index:02d}_grayscale.png", _uint8(grayscale.numpy()))
+        iio.imwrite(output_dir / f"view{index:02d}_rgb.png", _uint8(rgb.cpu().numpy()))
+        iio.imwrite(output_dir / f"view{index:02d}_grayscale.png", _uint8(grayscale.cpu().numpy()))
     print(f"wrote {len(target.rgb_images)} views to {output_dir}")
 
 
@@ -26,4 +26,3 @@ def _uint8(image: np.ndarray) -> np.ndarray:
 
 if __name__ == "__main__":
     main()
-

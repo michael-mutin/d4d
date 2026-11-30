@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,7 @@ import numpy as np
 from d4d import Callback, RewriteEvent, RunEnd, RunStart, StepEnd, VisualizeEvent
 from d4d.serialize import to_jsonable
 
-from ..uc_differentiable_rendering import write_cubset_obj
-
+from ..rendering.uc_differentiable_rendering_common import write_cubset_obj
 
 BEST_RESULT_PARAMETER_DESCRIPTION = """parameter order in A(...):
   1-3   center x, y, z (normalized; world center = (0, 1.25, 0) + 2 * value)
@@ -95,6 +95,7 @@ class UCStep(Callback):
     def _write_shape(self, obj: Any, stem: str) -> None:
         import pickle
 
+        obj = replace(obj, params=obj.params.detach().cpu())
         with (self.output_dir / f"{stem}.pkl").open("wb") as file:
             pickle.dump(obj, file)
         write_cubset_obj(obj, self.output_dir / f"{stem}.obj")
