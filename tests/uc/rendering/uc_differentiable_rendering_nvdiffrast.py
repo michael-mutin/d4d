@@ -9,7 +9,7 @@ import torch
 from ..uc_object import CubSet
 from .uc_differentiable_rendering_common import cubset_to_mesh
 
-DEFAULT_IMAGE_SIZE = (128, 128)
+DEFAULT_IMAGE_SIZE = (512, 512)
 DEFAULT_CAMERA_TARGET = (0.0, 1.25, 0.0)
 DEFAULT_CAMERA_DISTANCE = 7.0
 _CAMERA_FOV_DEGREES = 60.0
