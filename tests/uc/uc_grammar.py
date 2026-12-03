@@ -16,7 +16,6 @@ from .rendering.uc_differentiable_rendering import (
     render_cubset_differentiable_grayscale_image,
     render_cubset_differentiable_rgb_image,
 )
-from .rendering.uc_rendering import render_cubset_grayscale_image, render_cubset_rgb_image
 from .uc_object import CubSet
 from .uc_rewrite import AddCub, AddHoleXY, AddHoleXZ, AddHoleYZ, Merge, RemoveRect, Rewrite, SplitX, SplitY, SplitZ
 
@@ -174,8 +173,7 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
             target = self._rgb_tensor(target_image, batch.get(0).params).detach().cpu()
             target_pixels = normalized_to_uint8(target)
 
-            # Only the current object is rendered here, using the fast, sharp renderer.
-            current = render_cubset_rgb_image(batch.get(0), camera_pose).detach().cpu()
+            current = render_cubset_differentiable_rgb_image(batch.get(0), camera_pose).detach().cpu()
             current = torch.nn.functional.interpolate(
                 current.permute(2, 0, 1).unsqueeze(0),
                 size=self._rgb_resolution(target),
@@ -194,7 +192,7 @@ class CubGrammar(Grammar[CubSet, ListCollection[CubSet], Rewrite, None]):
         for target_image, camera_pose in zip(self.grayscale_images, self.camera_poses):
             target = self._grayscale_tensor(target_image, batch.get(0).params).detach().cpu()
             target_pixels = normalized_to_uint8(target)
-            current = render_cubset_grayscale_image(batch.get(0), camera_pose)
+            current = render_cubset_differentiable_grayscale_image(batch.get(0), camera_pose).detach().cpu()
             current = torch.nn.functional.interpolate(
                 current.unsqueeze(0).unsqueeze(0),
                 size=self._grayscale_resolution(target),
